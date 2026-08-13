@@ -1,229 +1,39 @@
 const PDFDocument = require('pdfkit');
-const path = require('path');
 const fs = require('fs');
+const path = require('path');
 
-/**
- * สร้าง PDF รองรับภาษาไทย
- * วิธีแก้ภาษาต่างดาว: ใช้ฟอนต์ Sarabun TTF
- * ดาวน์โหลดฟอนต์ก่อน: ใส่ไว้ใน backend/fonts/
- */
 function generateIIPPdf(plan) {
   return new Promise((resolve, reject) => {
-    const chunks = [];
-
-    // ── หาฟอนต์ภาษาไทย ──────────────────────────────────────
-    // วิธีที่ 1: ใช้ฟอนต์จาก fonts/ folder
-    const fontDir = path.join(__dirname, '..', 'fonts');
-    const regularFont = path.join(fontDir, 'Sarabun-Regular.ttf');
-    const boldFont = path.join(fontDir, 'Sarabun-Bold.ttf');
-    const hasThaiFonts = fs.existsSync(regularFont) && fs.existsSync(boldFont);
-
-    // วิธีที่ 2: ใช้ฟอนต์จากระบบ Linux (Render server)
-    const systemFonts = [
-      '/usr/share/fonts/truetype/tlwg/Sarabun.ttf',
-      '/usr/share/fonts/truetype/noto/NotoSansThai-Regular.ttf',
-      '/usr/share/fonts/truetype/thai/Loma.ttf'
-    ];
-    const systemFont = systemFonts.find(f => fs.existsSync(f));
-
-    const doc = new PDFDocument({
-      size: 'A4',
-      margin: 50,
-      info: {
-        Title: `IIP — ${plan.studentName}`,
-        Author: plan.schoolName || 'Special Education Center',
-      }
-    });
-
-    // Register ฟอนต์ภาษาไทย
-    if (hasThaiFonts) {
-      doc.registerFont('Thai', regularFont);
-      doc.registerFont('Thai-Bold', boldFont);
-    } else if (systemFont) {
-      doc.registerFont('Thai', systemFont);
-      doc.registerFont('Thai-Bold', systemFont);
+    const regular = path.join(__dirname, '..', 'fonts', 'Sarabun-Regular.ttf');
+    const bold = path.join(__dirname, '..', 'fonts', 'Sarabun-Bold.ttf');
+    if (!fs.existsSync(regular) || !fs.existsSync(bold)) {
+      return reject(new Error('ไม่พบฟอนต์ Sarabun ใน backend/fonts กรุณารัน download-fonts.ps1 แล้ว push ฟอนต์ขึ้น GitHub'));
     }
-
-    const useThaiFont = hasThaiFonts || !!systemFont;
-    const FONT_NORMAL = useThaiFont ? 'Thai' : 'Helvetica';
-    const FONT_BOLD = useThaiFont ? 'Thai-Bold' : 'Helvetica-Bold';
-
-    doc.on('data', chunk => chunks.push(chunk));
-    doc.on('end', () => resolve(Buffer.concat(chunks)));
-    doc.on('error', reject);
-
-    const ai = plan.aiResult || {};
-    const fd = d => {
-      if (!d) return '-';
-      try {
-        const date = new Date(d);
-        if (isNaN(date.getTime())) return d;
-        return date.toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' });
-      } catch(e) { return d; }
-    };
-
-    const pageWidth = doc.page.width - 100;
-    const colors = {
-      primary: '#f97316',
-      dark: '#1a1a2e',
-      gray: '#6b7280',
-      light: '#f9fafb',
-      border: '#e5e7eb'
-    };
-
-    // ── HEADER ──────────────────────────────────────────────
-    doc.rect(0, 0, doc.page.width, 85).fill(colors.dark);
-    doc.fillColor('white').fontSize(20).font(FONT_BOLD)
-      .text('Individual Intervention Plan (IIP)', 50, 18);
-    doc.fontSize(12).font(FONT_NORMAL)
-      .text(plan.schoolName || 'Special Education Center', 50, 46);
-    doc.fillColor(colors.primary).fontSize(10)
-      .text(`Generated: ${new Date().toLocaleDateString('th-TH')}`, 50, 64);
-
-    // ── INFO TABLE ──────────────────────────────────────────
-    const infoY = 100;
-    doc.rect(50, infoY, pageWidth, 120).fill(colors.light).stroke(colors.border);
-
-    const rows = [
-      ['นักเรียน', plan.studentName],
-      ['ประเภทความพิการ', plan.disability],
-      ['ด้านพัฒนาการ', plan.area],
-      ['ช่วงเวลา', `${fd(plan.startDate)} — ${fd(plan.endDate)}`],
-      ['มาตรฐาน', plan.standardName],
-      ['ตัวบ่งชี้', plan.indicatorName]
-    ];
-
-    let ry = infoY + 8;
-    rows.forEach(([label, value]) => {
-      doc.fillColor(colors.gray).fontSize(9).font(FONT_BOLD)
-        .text(`${label}:`, 58, ry);
-      doc.fillColor(colors.dark).fontSize(9).font(FONT_NORMAL)
-        .text(value || '-', 190, ry, { width: pageWidth - 145 });
-      ry += 18;
-    });
-
-    doc.y = infoY + 130;
-
-    // ── SECTION HELPER ──────────────────────────────────────
-    const section = (title) => {
-      doc.moveDown(0.5);
-      if (doc.y > 700) doc.addPage();
-      const sy = doc.y;
-      doc.rect(50, sy, pageWidth, 24).fill(colors.primary);
-      doc.fillColor('white').fontSize(11).font(FONT_BOLD)
-        .text(title, 58, sy + 6);
-      doc.y = sy + 30;
-      doc.fillColor(colors.dark).font(FONT_NORMAL).fontSize(10);
-    };
-
-    const body = (text) => {
-      if (!text) return;
-      if (doc.y > 720) doc.addPage();
-      doc.fillColor(colors.dark).fontSize(10).font(FONT_NORMAL)
-        .text(text, 50, doc.y, { width: pageWidth, lineGap: 4 });
-      doc.moveDown(0.3);
-    };
-
-    const numbered = (items) => {
-      (items || []).forEach((item, i) => {
-        if (doc.y > 720) doc.addPage();
-        doc.fillColor(colors.primary).font(FONT_BOLD).fontSize(10)
-          .text(`${i + 1}.`, 50, doc.y, { continued: true, width: 20 });
-        doc.fillColor(colors.dark).font(FONT_NORMAL)
-          .text(` ${item}`, { width: pageWidth - 20, lineGap: 3 });
-        doc.moveDown(0.2);
-      });
-    };
-
-    const bullets = (items) => {
-      (items || []).forEach(item => {
-        if (doc.y > 720) doc.addPage();
-        doc.fillColor(colors.primary).font(FONT_BOLD)
-          .text('• ', 50, doc.y, { continued: true, width: 15 });
-        doc.fillColor(colors.dark).font(FONT_NORMAL).fontSize(10)
-          .text(item, { width: pageWidth - 15, lineGap: 3 });
-        doc.moveDown(0.2);
-      });
-    };
-
-    // ── CONTENT ─────────────────────────────────────────────
-    section('เป้าหมายระยะยาว 1 ปี');
-    body(plan.longTermGoal);
-
-    section('จุดประสงค์เชิงพฤติกรรม');
-    (plan.objectives || []).forEach((obj, i) => {
-      if (doc.y > 710) doc.addPage();
-      const text = typeof obj === 'string' ? obj : obj.text;
-      const sd = typeof obj === 'object' ? obj.startDate : null;
-      const ed = typeof obj === 'object' ? obj.endDate : null;
-      doc.fillColor(colors.primary).font(FONT_BOLD).fontSize(10)
-        .text(`${i + 1}.`, 50, doc.y, { continued: true });
-      doc.fillColor(colors.dark).font(FONT_NORMAL)
-        .text(` ${text}`, { width: pageWidth - 20, lineGap: 3 });
-      if (sd && ed) {
-        doc.fillColor(colors.gray).fontSize(9)
-          .text(`   ช่วงเวลา: ${fd(sd)} — ${fd(ed)}`, 60, doc.y);
-      }
-      doc.moveDown(0.3);
-    });
-
-    section('เนื้อหา');
-    body(ai.content);
-
-    section('กิจกรรมการสอน');
-    doc.fillColor(colors.gray).font(FONT_BOLD).fontSize(10).text('ขั้นนำ');
-    doc.moveDown(0.2);
-    numbered(ai.intro_activities);
-    doc.moveDown(0.3);
-    doc.fillColor(colors.gray).font(FONT_BOLD).fontSize(10).text('ขั้นสอน');
-    doc.moveDown(0.2);
-    numbered(ai.teaching_activities);
-    doc.moveDown(0.3);
-    doc.fillColor(colors.gray).font(FONT_BOLD).fontSize(10).text('ขั้นสรุป');
-    doc.moveDown(0.2);
-    body(ai.conclusion_activities);
-
-    section('เทคนิค/วิธีการสอน');
-    bullets(ai.teaching_methods);
-
-    section('สื่อ/อุปกรณ์/สิ่งอำนวยความสะดวก');
-    bullets(ai.materials);
-
-    section('การวัดและประเมินผล');
-    body(ai.assessment);
-
-    if (ai.notes) {
-      section('คำแนะนำพิเศษสำหรับครู');
-      body(ai.notes);
-    }
-
-    // ── SIGNATURES ──────────────────────────────────────────
-    if (doc.y > 650) doc.addPage();
-    doc.moveDown(2);
-    section('ลายมือชื่อ');
-    doc.moveDown(1);
-
-    const sigY = doc.y;
-    const sigW = (pageWidth - 40) / 3;
-    ['ครูผู้สอน', 'ผู้ปกครอง', 'ผู้อำนวยการ'].forEach((role, i) => {
-      const x = 50 + i * (sigW + 20);
-      doc.rect(x, sigY, sigW, 55).stroke(colors.border);
-      doc.fillColor(colors.gray).font(FONT_NORMAL).fontSize(9)
-        .text(role, x, sigY + 58, { width: sigW, align: 'center' });
-      doc.text('(................................)', x, sigY + 72, { width: sigW, align: 'center' });
-    });
-
-    // ── FOOTER ──────────────────────────────────────────────
-    const footerY = doc.page.height - 35;
-    doc.rect(0, footerY - 8, doc.page.width, 43).fill(colors.light);
-    doc.fillColor(colors.gray).font(FONT_NORMAL).fontSize(8)
-      .text(
-        `${plan.schoolName || 'Special Education Center'} | Plan ID: ${(plan.id || '').toString().slice(-8) || 'N/A'}`,
-        50, footerY, { width: pageWidth, align: 'center' }
-      );
-
+    const chunks=[];
+    const doc=new PDFDocument({size:'A4',margin:45,info:{Title:`IIP - ${plan.studentName}`,Author:plan.schoolName||'ศูนย์การศึกษาพิเศษ'}});
+    doc.registerFont('Thai',regular);doc.registerFont('ThaiBold',bold);
+    doc.on('data',c=>chunks.push(c));doc.on('end',()=>resolve(Buffer.concat(chunks)));doc.on('error',reject);
+    const ai=plan.aiResult||{}; const W=doc.page.width-90;
+    const date=v=>{if(!v)return '-';const d=new Date(v);return Number.isNaN(d.getTime())?v:d.toLocaleDateString('th-TH',{year:'numeric',month:'long',day:'numeric'});};
+    const txt=x=>typeof x==='string'?x:x?.description||''; const title=(x,f)=>typeof x==='string'?f:x?.title||f;
+    const ensure=(need=80)=>{if(doc.y+need>doc.page.height-50)doc.addPage();};
+    const heading=t=>{ensure(55);const y=doc.y+5;doc.rect(45,y,W,25).fill('#f97316');doc.fillColor('white').font('ThaiBold').fontSize(12).text(t,53,y+5,{width:W-16});doc.y=y+34;};
+    const body=t=>{if(!t)return;ensure(80);doc.fillColor('#1f2937').font('Thai').fontSize(11).text(t,45,doc.y,{width:W,lineGap:4});doc.moveDown(.5);};
+    const list=(items=[],duration=false)=>items.forEach((it,i)=>{ensure(90);doc.fillColor('#f97316').font('ThaiBold').fontSize(11).text(`${i+1}. ${title(it,`กิจกรรมที่ ${i+1}`)}${duration&&it?.duration?` (${it.duration})`:''}`,45,doc.y,{width:W});doc.fillColor('#1f2937').font('Thai').fontSize(10.5).text(txt(it),58,doc.y+2,{width:W-13,lineGap:3});doc.moveDown(.6);});
+    doc.rect(0,0,doc.page.width,95).fill('#1a1a2e');doc.fillColor('white').font('ThaiBold').fontSize(19).text('แผนการจัดการเรียนรู้เฉพาะบุคคล (IIP)',45,20,{width:W});doc.font('Thai').fontSize(12).text(plan.schoolName||'ศูนย์การศึกษาพิเศษ',45,51,{width:W});doc.fillColor('#fb923c').fontSize(10).text(`จัดทำเมื่อ ${new Date().toLocaleDateString('th-TH')}`,45,72);
+    doc.y=112; [['ชื่อ-นามสกุลผู้เรียน',plan.studentName],['ประเภทความพิการ',plan.disability],['พัฒนาการด้าน',plan.area],['ช่วงเวลา',`${date(plan.startDate)} ถึง ${date(plan.endDate)}`],['มาตรฐาน',plan.standardName],['ตัวบ่งชี้',plan.indicatorName]].forEach(([a,b])=>{ensure(30);doc.fillColor('#6b7280').font('ThaiBold').fontSize(10).text(`${a}:`,45,doc.y,{continued:true});doc.fillColor('#111827').font('Thai').text(` ${b||'-'}`,{width:W});doc.moveDown(.3);});
+    heading('เป้าหมายระยะยาว 1 ปี');body(plan.longTermGoal);
+    heading('จุดประสงค์เชิงพฤติกรรม');(plan.objectives||[]).forEach((o,i)=>{const v=typeof o==='string'?{text:o}:o;ensure(60);doc.fillColor('#111827').font('Thai').fontSize(10.5).text(`${i+1}. ${v.text}`,45,doc.y,{width:W,lineGap:3});if(v.startDate&&v.endDate)doc.fillColor('#7c3aed').fontSize(9.5).text(`ช่วงเวลา ${date(v.startDate)} ถึง ${date(v.endDate)}`,58,doc.y,{width:W-13});doc.moveDown(.4);});
+    heading('เนื้อหา');body(ai.content);
+    heading('กิจกรรมการสอน - ขั้นนำ');list(ai.intro_activities||[]);
+    heading('กิจกรรมการสอน - ขั้นสอน');list(ai.teaching_activities||[],true);
+    heading('กิจกรรมการสอน - ขั้นสรุป');const c=ai.conclusion_activity||ai.conclusion_activities;if(typeof c==='string')body(c);else{doc.fillColor('#f97316').font('ThaiBold').fontSize(11).text(`${c?.title||'ทบทวนและให้กำลังใจ'}${c?.duration?` (${c.duration})`:''}`,45,doc.y,{width:W});body(c?.description||'-');}
+    heading('เทคนิค/วิธีการสอน');list(ai.teaching_methods||[]);
+    heading('สื่อ/อุปกรณ์/สิ่งอำนวยความสะดวก/บริการ');list(ai.materials||[]);
+    heading('การวัดและประเมินผล');body(ai.assessment);
+    if(ai.notes){heading('คำแนะนำพิเศษสำหรับครู');body(ai.notes);}
+    ensure(150);heading('ลายมือชื่อ');doc.moveDown(2);const y=doc.y;['ครูผู้สอน','ผู้ปกครอง','ผู้อำนวยการ'].forEach((role,i)=>{const w=(W-30)/3,x=45+i*(w+15);doc.font('Thai').fontSize(10).fillColor('#374151').text('(........................................)',x,y,{width:w,align:'center'}).text(role,x,y+24,{width:w,align:'center'});});
     doc.end();
   });
 }
-
-module.exports = { generateIIPPdf };
+module.exports={generateIIPPdf};

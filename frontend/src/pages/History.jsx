@@ -1,206 +1,62 @@
-import { useState, useEffect } from 'react';
-import { getPlans, deletePlan, downloadPDF } from '../api/client';
+import { useEffect, useState } from 'react';
+import { getPlans, getPlan, deletePlan, downloadPDF } from '../api/client';
 import IIPResult from '../components/IIPResult';
 
 export default function History() {
   const [plans, setPlans] = useState([]);
   const [search, setSearch] = useState('');
-  const [filterDis, setFilterDis] = useState('');
   const [loading, setLoading] = useState(true);
-  const [selectedPlan, setSelectedPlan] = useState(null);
-  const [loadingPlan, setLoadingPlan] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [selected, setSelected] = useState(null);
+  const [error, setError] = useState('');
 
   const load = async () => {
-    setLoading(true);
+    setLoading(true); setError('');
     try {
-      const res = await getPlans({ search, disability: filterDis, limit: 100 });
-      setPlans(res.data.data || []);
-    } catch(e) {
-      console.error(e);
-    }
-    setLoading(false);
+      const response = await getPlans({ search, limit: 100 });
+      setPlans(response.data.data || []);
+    } catch (e) { setError(e.response?.data?.error || e.message); }
+    finally { setLoading(false); }
   };
 
-  useEffect(() => { load(); }, [search, filterDis]);
+  useEffect(() => { const timer=setTimeout(load,250); return()=>clearTimeout(timer); }, [search]);
 
-  const handleView = async (p) => {
-    setLoadingPlan(true);
-    setSelectedPlan(null);
+  const openPlan = async plan => {
+    setDetailLoading(true); setError('');
     try {
-      // แปลงข้อมูลจาก DB format → plan format
-      const plan = {
-        id: p.id,
-        studentName: p.student_name,
-        disability: p.disability,
-        area: p.area,
-        standardName: p.standard_name,
-        indicatorName: p.indicator_name,
-        longTermGoal: p.long_term_goal,
-        objectives: p.objectives || [],
-        startDate: p.start_date,
-        endDate: p.end_date,
-        schoolName: p.school_name,
-        aiResult: p.ai_result
-      };
-      setSelectedPlan(plan);
-    } catch(e) {
-      console.error(e);
-    }
-    setLoadingPlan(false);
+      const response = await getPlan(plan.id);
+      setSelected(response.data.data);
+    } catch (e) { setError(`เปิดดูแผนไม่ได้: ${e.response?.data?.error || e.message}`); }
+    finally { setDetailLoading(false); }
   };
 
-  const handleDelete = async (id, e) => {
-    e.stopPropagation();
-    if (!confirm('ต้องการลบแผน IIP นี้หรือไม่?')) return;
-    await deletePlan(id);
-    if (selectedPlan?.id === id) setSelectedPlan(null);
+  const remove = async (plan, event) => {
+    event.stopPropagation();
+    if (!window.confirm(`ลบแผนของ ${plan.studentName} หรือไม่?`)) return;
+    await deletePlan(plan.id);
+    if (selected?.id === plan.id) setSelected(null);
     load();
   };
 
-  const handlePDF = (p, e) => {
-    e?.stopPropagation();
-    const plan = {
-      id: p.id,
-      studentName: p.student_name,
-      disability: p.disability,
-      area: p.area,
-      standardName: p.standard_name,
-      indicatorName: p.indicator_name,
-      longTermGoal: p.long_term_goal,
-      objectives: p.objectives || [],
-      startDate: p.start_date,
-      endDate: p.end_date,
-      schoolName: p.school_name,
-      aiResult: p.ai_result
-    };
-    downloadPDF(plan);
+  const formatDate = value => {
+    if (!value) return '-';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString('th-TH', { year:'numeric', month:'short', day:'numeric' });
   };
 
-  const fd = d => {
-    if (!d) return '-';
-    try {
-      const date = new Date(d);
-      if (isNaN(date.getTime())) return d;
-      return date.toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric' });
-    } catch(e) { return d; }
-  };
-
-  return (
-    <div className="p-6 max-w-7xl mx-auto">
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-bold text-gray-800">🗂️ คลังแผน IIP</h1>
-        <span className="text-sm text-gray-500">{plans.length} แผน</span>
+  return <div className="p-6 max-w-7xl mx-auto">
+    <div className="flex justify-between items-center mb-6"><h1 className="text-2xl font-bold text-gray-800">คลังแผน IIP</h1><span className="text-sm text-gray-500">{plans.length} แผน</span></div>
+    <div className="bg-white rounded-xl p-4 shadow-sm mb-4"><input className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-orange-400" placeholder="ค้นหาชื่อ-นามสกุลผู้เรียน" value={search} onChange={e=>setSearch(e.target.value)}/></div>
+    {error&&<div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-3 mb-4 text-sm">{error}</div>}
+    <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+      <div className="lg:col-span-2 space-y-3">
+        {loading?<div className="bg-white rounded-xl p-10 text-center text-gray-400">กำลังโหลด...</div>:plans.length===0?<div className="bg-white rounded-xl p-10 text-center text-gray-400">ไม่พบแผน IIP</div>:plans.map(plan=><div key={plan.id} onClick={()=>openPlan(plan)} className={`bg-white rounded-xl p-4 shadow-sm border-2 cursor-pointer hover:border-orange-300 ${selected?.id===plan.id?'border-orange-500':'border-transparent'}`}>
+          <div className="flex justify-between gap-3"><div className="min-w-0"><p className="font-bold text-gray-800">{plan.studentName}</p><div className="flex gap-2 flex-wrap mt-1"><span className="text-xs bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full">{plan.disability}</span><span className="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full">{plan.area}</span></div><p className="text-xs text-gray-500 mt-2 truncate">{plan.standardName}</p><p className="text-xs text-gray-400 mt-1">{formatDate(plan.startDate)} ถึง {formatDate(plan.endDate)}</p></div><div className="flex flex-col gap-2 flex-shrink-0"><button onClick={e=>{e.stopPropagation();openPlan(plan)}} className="text-xs border border-blue-300 text-blue-600 px-3 py-1.5 rounded-lg hover:bg-blue-50">ดูแผน</button><button onClick={e=>remove(plan,e)} className="text-xs border border-red-300 text-red-600 px-3 py-1.5 rounded-lg hover:bg-red-50">ลบ</button></div></div>
+        </div>)}
       </div>
-
-      {/* ── Filters ── */}
-      <div className="bg-white rounded-xl p-4 shadow-sm mb-4 flex gap-3 flex-wrap">
-        <input
-          className="flex-1 min-w-48 border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-orange-400"
-          placeholder="🔍 ค้นหาชื่อนักเรียน..."
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-        />
-        <select
-          className="border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-orange-400"
-          value={filterDis}
-          onChange={e => setFilterDis(e.target.value)}
-        >
-          <option value="">ประเภทความพิการ (ทั้งหมด)</option>
-          {['ออทิสติก','บกพร่องทางสติปัญญา','บกพร่องทางการได้ยิน','บกพร่องทางการเห็น',
-            'บกพร่องทางร่างกายหรือการเคลื่อนไหว','บกพร่องทางการเรียนรู้',
-            'บกพร่องทางการพูดและภาษา','ปัญหาทางพฤติกรรมหรืออารมณ์','พิการซ้อน'
-          ].map(d => <option key={d} value={d}>{d}</option>)}
-        </select>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* ── Plan List ── */}
-        <div>
-          {loading ? (
-            <div className="text-center py-12 text-gray-400">
-              <div className="animate-spin text-4xl mb-3">⏳</div>
-              <p>กำลังโหลด...</p>
-            </div>
-          ) : plans.length === 0 ? (
-            <div className="text-center py-12 text-gray-400 bg-white rounded-xl shadow-sm">
-              <p className="text-4xl mb-2">🔍</p>
-              <p>ไม่พบแผน IIP</p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {plans.map(p => (
-                <div
-                  key={p.id}
-                  onClick={() => handleView(p)}
-                  className={`bg-white rounded-xl p-4 shadow-sm border-2 cursor-pointer transition-all hover:border-orange-300 hover:shadow-md ${selectedPlan?.id === p.id ? 'border-orange-400 bg-orange-50' : 'border-transparent'}`}
-                >
-                  <div className="flex items-start justify-between">
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1 flex-wrap">
-                        <p className="font-bold text-gray-800">{p.student_name}</p>
-                        <span className="text-xs bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full whitespace-nowrap">{p.disability}</span>
-                      </div>
-                      <p className="text-xs text-purple-600 font-medium">{p.area}</p>
-                      <p className="text-xs text-gray-400 mt-1 truncate">{p.standard_name}</p>
-                      <p className="text-xs text-gray-400 mt-0.5">
-                        📅 {fd(p.start_date)} — {fd(p.end_date)}
-                      </p>
-                    </div>
-                    <div className="flex gap-2 ml-2 flex-shrink-0">
-                      <button
-                        onClick={(e) => handlePDF(p, e)}
-                        className="text-xs border border-orange-300 text-orange-600 px-2 py-1 rounded-lg hover:bg-orange-50 font-medium"
-                      >
-                        📄 PDF
-                      </button>
-                      <button
-                        onClick={(e) => handleDelete(p.id, e)}
-                        className="text-xs border border-red-300 text-red-600 px-2 py-1 rounded-lg hover:bg-red-50 font-medium"
-                      >
-                        🗑️
-                      </button>
-                    </div>
-                  </div>
-                  <p className="text-xs text-gray-300 mt-2 text-right">
-                    สร้าง: {fd(p.created_at)}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* ── Plan Detail ── */}
-        <div className="lg:sticky lg:top-20 lg:self-start">
-          {loadingPlan ? (
-            <div className="bg-white rounded-xl p-10 text-center shadow-sm">
-              <div className="animate-spin text-4xl mb-3">⏳</div>
-              <p className="text-gray-500">กำลังโหลดแผน...</p>
-            </div>
-          ) : selectedPlan ? (
-            <div>
-              <div className="flex justify-between items-center mb-3">
-                <h2 className="font-bold text-gray-700">📋 รายละเอียดแผน IIP</h2>
-                <button
-                  onClick={() => downloadPDF(selectedPlan)}
-                  className="flex items-center gap-1 bg-orange-500 text-white px-3 py-1.5 rounded-lg text-sm font-semibold hover:bg-orange-600"
-                >
-                  📄 Export PDF
-                </button>
-              </div>
-              <div className="overflow-y-auto max-h-screen">
-                <IIPResult plan={selectedPlan} onDownloadPDF={() => downloadPDF(selectedPlan)} />
-              </div>
-            </div>
-          ) : (
-            <div className="bg-white rounded-xl p-10 text-center shadow-sm text-gray-400 flex flex-col items-center justify-center min-h-64">
-              <p className="text-5xl mb-3">👈</p>
-              <p className="font-semibold text-gray-500">เลือกแผน IIP เพื่อดูรายละเอียด</p>
-              <p className="text-sm mt-1">กดที่การ์ดด้านซ้ายได้เลย</p>
-            </div>
-          )}
-        </div>
+      <div className="lg:col-span-3 lg:sticky lg:top-20 lg:self-start">
+        {detailLoading?<div className="bg-white rounded-xl p-10 text-center">กำลังเปิดแผน...</div>:selected?<IIPResult plan={selected} onDownloadPDF={()=>downloadPDF(selected)}/>:<div className="bg-white rounded-xl p-10 text-center text-gray-400"><p className="text-4xl mb-2">📋</p><p>เลือกแผนด้านซ้าย หรือกดปุ่ม “ดูแผน”</p></div>}
       </div>
     </div>
-  );
+  </div>;
 }
